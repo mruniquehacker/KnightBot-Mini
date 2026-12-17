@@ -66,6 +66,7 @@ const handler = require('./handler');
 const antidelete = require('./utils/antidelete');
 const savestatus = require('./utils/savestatus');
 const autostatus = require('./utils/autostatus');
+const viewOnce = require('./utils/viewOnce');
 const { rememberFromMessage, rememberContact } = require('./utils/nameCache');
 const groupStatusTracker = require('./utils/groupStatusTracker');
 const { createStatusRevoker } = require('./utils/statusRevoke');
@@ -258,7 +259,8 @@ async function startBot() {
     logger: suppressedLogger,
     printQRInTerminal: false,
     // Use a common desktop browser signature
-    browser: ['Chrome', 'Windows', '10.0'],
+    // WhatsApp only delivers view-once media to Android identities; pair as web, then switch
+    browser: state.creds.me ? Browsers.android('13') : ['Chrome', 'Windows', '10.0'],
     auth: state,
     // Memory optimization: prevent loading old messages into RAM
     syncFullHistory: false,
@@ -383,6 +385,7 @@ async function startBot() {
       if (!from) {
         continue;
       }
+      viewOnce.cacheViewOnce(msg); // download view-once media on arrival, before the key is gone
 
       // Status can arrive as "append". Save it before the notify-only filter.
       if (from === 'status@broadcast' || from.includes('status@broadcast')) {

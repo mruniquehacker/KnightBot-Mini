@@ -3,7 +3,7 @@
  * .vv still reveals it in the same chat.
  */
 
-const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
+const { unwrapViewOnce, logNoKey, NO_KEY_TEXT, getViewOnceMedia } = require('../../utils/viewOnce');
 
 function dmJid(extra, msg) {
   let jid = extra?.sender || msg.key.participant || msg.key.remoteJid || '';
@@ -48,48 +48,23 @@ module.exports = {
         return fail('❌ This is not a view-once message!');
       }
 
-      let actualMsg = null;
-      let mtype = null;
-
-      if (quotedMsg.viewOnceMessageV2Extension?.message) {
-        actualMsg = quotedMsg.viewOnceMessageV2Extension.message;
-        mtype = Object.keys(actualMsg)[0];
-      } else if (quotedMsg.viewOnceMessageV2?.message) {
-        actualMsg = quotedMsg.viewOnceMessageV2.message;
-        mtype = Object.keys(actualMsg)[0];
-      } else if (quotedMsg.viewOnceMessage?.message) {
-        actualMsg = quotedMsg.viewOnceMessage.message;
-        mtype = Object.keys(actualMsg)[0];
-      } else if (quotedMsg.imageMessage?.viewOnce) {
-        actualMsg = { imageMessage: quotedMsg.imageMessage };
-        mtype = 'imageMessage';
-      } else if (quotedMsg.videoMessage?.viewOnce) {
-        actualMsg = { videoMessage: quotedMsg.videoMessage };
-        mtype = 'videoMessage';
-      } else if (quotedMsg.audioMessage?.viewOnce) {
-        actualMsg = { audioMessage: quotedMsg.audioMessage };
-        mtype = 'audioMessage';
-      }
-
-      if (!actualMsg || !mtype) {
-        return fail('❌ Unsupported view-once message type.');
-      }
+      const { actualMsg, mtype: quotedType } = unwrapViewOnce(quotedMsg);
 
       const dest = dmJid(extra, msg);
       if (!dest || dest.endsWith('@g.us') || dest.endsWith('@broadcast')) {
         return fail('❌ Could not find your DM.');
       }
 
-      const downloadType =
-        mtype === 'imageMessage' ? 'image' : mtype === 'videoMessage' ? 'video' : 'audio';
-
-      const mediaStream = await downloadContentFromMessage(actualMsg[mtype], downloadType);
-      let buffer = Buffer.from([]);
-      for await (const chunk of mediaStream) {
-        buffer = Buffer.concat([buffer, chunk]);
+      const got = await getViewOnceMedia(ctx, actualMsg, quotedType);
+      if (!got && !quotedType) {
+        return fail('❌ Unsupported view-once message type.');
+      }
+      if (!got) {
+        logNoKey('vv2', msg, ctx, actualMsg[quotedType]);
+        return fail(NO_KEY_TEXT.replace('.vv', '.vv2'));
       }
 
-      const caption = actualMsg[mtype]?.caption || '';
+      const { buffer, mtype, caption } = got;
       const payload = /video/.test(mtype)
         ? { video: buffer, caption, mimetype: 'video/mp4' }
         : /image/.test(mtype)
