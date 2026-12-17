@@ -2,7 +2,7 @@
  * ViewOnce Command - Reveal view-once messages
  */
 
-const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
+const { unwrapViewOnce, logNoKey, NO_KEY_TEXT, getViewOnceMedia } = require('../../utils/viewOnce');
 
 module.exports = {
   name: 'viewonce',
@@ -50,37 +50,10 @@ module.exports = {
         );
       }
 
-      let actualMsg = null;
-      let mtype = null;
+      const { actualMsg, mtype: quotedType } = unwrapViewOnce(quotedMsg);
+      const got = await getViewOnceMedia(ctx, actualMsg, quotedType);
 
-      // Newer Baileys: viewOnceMessageV2Extension
-      if (quotedMsg.viewOnceMessageV2Extension?.message) {
-        actualMsg = quotedMsg.viewOnceMessageV2Extension.message;
-        mtype = Object.keys(actualMsg)[0];
-
-      // Classic Baileys: viewOnceMessageV2
-      } else if (quotedMsg.viewOnceMessageV2?.message) {
-        actualMsg = quotedMsg.viewOnceMessageV2.message;
-        mtype = Object.keys(actualMsg)[0];
-
-      // Older: viewOnceMessage
-      } else if (quotedMsg.viewOnceMessage?.message) {
-        actualMsg = quotedMsg.viewOnceMessage.message;
-        mtype = Object.keys(actualMsg)[0];
-
-      // Direct message with viewOnce flag on media
-      } else if (quotedMsg.imageMessage?.viewOnce) {
-        actualMsg = { imageMessage: quotedMsg.imageMessage };
-        mtype = 'imageMessage';
-      } else if (quotedMsg.videoMessage?.viewOnce) {
-        actualMsg = { videoMessage: quotedMsg.videoMessage };
-        mtype = 'videoMessage';
-      } else if (quotedMsg.audioMessage?.viewOnce) {
-        actualMsg = { audioMessage: quotedMsg.audioMessage };
-        mtype = 'audioMessage';
-      }
-
-      if (!actualMsg || !mtype) {
+      if (!got && !quotedType) {
         return await sock.sendMessage(
           chatId,
           { text: '❌ Unsupported view-once message type.' },
@@ -88,24 +61,13 @@ module.exports = {
         );
       }
 
-      const downloadType =
-        mtype === 'imageMessage'
-          ? 'image'
-          : mtype === 'videoMessage'
-          ? 'video'
-          : 'audio';
-
-      const mediaStream = await downloadContentFromMessage(
-        actualMsg[mtype],
-        downloadType
-      );
-
-      let buffer = Buffer.from([]);
-      for await (const chunk of mediaStream) {
-        buffer = Buffer.concat([buffer, chunk]);
+      // Neither cached on arrival nor carrying a key in the reply
+      if (!got) {
+        logNoKey('vv', msg, ctx, actualMsg[quotedType]);
+        return await sock.sendMessage(chatId, { text: NO_KEY_TEXT }, { quoted: msg });
       }
 
-      const caption = actualMsg[mtype]?.caption || '';
+      const { buffer, mtype, caption } = got;
 
       if (/video/.test(mtype)) {
         await sock.sendMessage(
